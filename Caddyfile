@@ -26,7 +26,12 @@
 			max_size 6MB
 		}
 		reverse_proxy objectstore:8333 {
+			# upload URLs are signed for host objectstore:8333; SeaweedFS prefers the
+			# X-Forwarded-* headers when it rebuilds the signed host, so drop them
 			header_up Host objectstore:8333
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+			header_up -X-Forwarded-Port
 		}
 	}
 
