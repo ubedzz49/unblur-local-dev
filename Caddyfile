@@ -40,6 +40,24 @@
 		}
 	}
 
+	# session recordings: the bucket is private, so only presigned playback links (made by
+	# recording-service for the admin complaint view) work here, and only for reading
+	@recordingRead {
+		path /unblur-recordings/*
+		method GET HEAD
+	}
+	handle @recordingRead {
+		reverse_proxy objectstore:8333 {
+			header_up Host objectstore:8333
+			header_up -X-Forwarded-Host
+			header_up -X-Forwarded-Proto
+			header_up -X-Forwarded-Port
+		}
+	}
+	handle /unblur-recordings/* {
+		respond 405
+	}
+
 	handle {
 		reverse_proxy web:3000
 	}
