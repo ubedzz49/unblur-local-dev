@@ -19,6 +19,11 @@
 		reverse_proxy gd-service:3012
 	}
 
+	# LiveKit signalling (websocket) for video calls
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
 	# profile photos: presigned uploads and public reads. The Host header is rewritten to the
 	# address user-service signed the URL against, so the signature still checks out.
 	handle /unblur-photos/* {
