@@ -1,0 +1,299 @@
+# Whole Unblur stack on one machine: every backend service, the gateway, the web app,
+# Postgres (pgvector), Redis, SeaweedFS (S3-compatible) for photos, and Caddy as the single entry point.
+# Service repos are expected as siblings of this folder (../user-service, ../web, ...).
+#
+#   ./scripts/make-env.sh        # once: writes .env from your private secrets file
+#   docker compose up -d --build
+#   open http://localhost:8088
+#
+# Only Caddy publishes a port. Backend services trust the X-User-* headers the gateway sets,
+# so they must never be reachable except through the gateway.
+
+name: unblur
+
+x-node-service: &node-service
+  restart: unless-stopped
+  env_file: .env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks: [backend]
+
+x-common-env: &common-env
+  NODE_ENV: development
+  LOG_LEVEL: info
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: unblur
+  DB_USER: unblur
+  DB_SSL: "false"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_TLS: "false"
+  USER_SERVICE_URL: http://user-service:3000
+  MATCHING_SERVICE_URL: http://matching-service:3001
+  DOUBT_SERVICE_URL: http://doubt-service:3002
+  RESOLUTION_SERVICE_URL: http://resolution-service:3005
+  PAYMENT_SERVICE_URL: http://payment-service:3006
+  MEETING_SERVICE_URL: http://meeting-service:3007
+  NOTIFICATION_SERVICE_URL: http://notification-service:3008
+  RECORDING_SERVICE_URL: http://recording-service:3009
+  AI_NOTES_SERVICE_URL: http://ai-notes-service:3010
+  SEMINAR_SERVICE_URL: http://seminar-service:3011
+  GD_SERVICE_URL: http://gd-service:3012
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: unblur
+      POSTGRES_USER: unblur
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/make-env.sh first}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unblur -d unblur"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?run scripts/make-env.sh first}", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [backend]
+
+  # S3-compatible store for profile photos (MinIO stopped publishing public images).
+  # Credentials and the anonymous read rule live in s3.json, written by make-env.sh.
+  objectstore:
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-master.volumeSizeLimitMB=1024"]
+    volumes:
+      - objdata:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
+    networks: [backend]
+
+  # one-shot: creates the photo bucket (retries until the store is up)
+  objectstore-init:
+    image: amazon/aws-cli:latest
+    depends_on: [objectstore]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        for i in $$(seq 1 60); do
+          aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-photos 2>/dev/null && exit 0;
+          aws --endpoint-url http://objectstore:8333 s3 mb s3://unblur-photos 2>/dev/null && exit 0;
+          sleep 2;
+        done; exit 1
+    networks: [backend]
+
+  user-service:
+    <<: *node-service
+    build: ../user-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      objectstore-init: { condition: service_completed_successfully }
+    environment:
+      <<: *common-env
+      PORT: "3000"
+      REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
+      PHOTO_UPLOAD_BUCKET: unblur-photos
+      PHOTO_UPLOAD_ENDPOINT: http://objectstore:8333
+      PHOTO_PUBLIC_BASE_URL: ""
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      GATEWAY_CORE_URL: http://gateway:8080
+      SERVICE_URLS_JSON: >-
+        {"user-service":"http://user-service:3000","matching-service":"http://matching-service:3001",
+        "doubt-service":"http://doubt-service:3002","resolution-service":"http://resolution-service:3005",
+        "payment-service":"http://payment-service:3006","meeting-service":"http://meeting-service:3007",
+        "notification-service":"http://notification-service:3008","recording-service":"http://recording-service:3009",
+        "ai-notes-service":"http://ai-notes-service:3010","seminar-service":"http://seminar-service:3011",
+        "gd-service":"http://gd-service:3012","gateway-core":"http://gateway:8080"}
+
+  matching-service:
+    <<: *node-service
+    build: ../matching-service
+    environment:
+      <<: *common-env
+      PORT: "3001"
+      USER_SERVICE_DB_NAME: unblur
+      EMBEDDINGS_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/embeddings
+      EMBEDDINGS_MODEL: "@cf/baai/bge-m3"
+      EMBEDDINGS_API_KEY: ${CLOUDFLARE_AI_TOKEN}
+
+  doubt-service:
+    <<: *node-service
+    build: ../doubt-service
+    environment:
+      <<: *common-env
+      PORT: "3002"
+      REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
+
+  resolution-service:
+    <<: *node-service
+    build: ../resolution-service
+    environment:
+      <<: *common-env
+      PORT: "3005"
+
+  payment-service:
+    <<: *node-service
+    build: ../payment-service
+    environment:
+      <<: *common-env
+      PORT: "3006"
+
+  meeting-service:
+    <<: *node-service
+    build: ../meeting-service
+    environment:
+      <<: *common-env
+      PORT: "3007"
+      # Daily's free plan rejects rooms with recording enabled
+      DAILY_RECORDING_MODE: "off"
+
+  notification-service:
+    <<: *node-service
+    build: ../notification-service
+    environment:
+      <<: *common-env
+      PORT: "3008"
+
+  recording-service:
+    <<: *node-service
+    build: ../recording-service
+    environment:
+      <<: *common-env
+      PORT: "3009"
+      RECORDING_RETENTION_MINS: "15"
+
+  ai-notes-service:
+    <<: *node-service
+    build: ../ai-notes-service
+    environment:
+      <<: *common-env
+      PORT: "3010"
+      REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
+      LLM_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions
+      LLM_API_KEY: ${CLOUDFLARE_AI_TOKEN}
+      AI_NOTES_LLM_MODEL: "@cf/openai/gpt-oss-20b"
+      AI_NOTES_LLM_REASONING_EFFORT: low
+      WEB_APP_BASE_URL: ${PUBLIC_URL:-http://localhost:8088}
+
+  seminar-service:
+    <<: *node-service
+    build: ../seminar-service
+    environment:
+      <<: *common-env
+      PORT: "3011"
+
+  gd-service:
+    <<: *node-service
+    build: ../gd-service
+    environment:
+      <<: *common-env
+      PORT: "3012"
+      REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
+      GD_ORGANIZER_FEE_CENTS: "30000"
+
+  gateway:
+    build: ../gateway-core
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      LOG_LEVEL: info
+      # /webhooks is public because Daily calls it (meeting-service verifies Daily's signature).
+      # /internal covers the gateway's own token-checked endpoints; no route forwards /internal
+      # to a service, and Caddy never exposes it to the outside.
+      PUBLIC_ROUTES: /auth,/expertise-options,/webhooks,/internal
+      ROUTES: >-
+        [{"prefix":"/auth","upstream":"http://user-service:3000"},
+        {"prefix":"/users","upstream":"http://user-service:3000"},
+        {"prefix":"/expertise-options","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/admin-users","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/audit-log","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/expertise","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/gateway-routes","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/log-level","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/reports","upstream":"http://user-service:3000"},
+        {"prefix":"/admin/users","upstream":"http://user-service:3000"},
+        {"prefix":"/match","upstream":"http://matching-service:3001"},
+        {"prefix":"/doubts","upstream":"http://doubt-service:3002"},
+        {"prefix":"/feed","upstream":"http://doubt-service:3002"},
+        {"prefix":"/admin/doubts","upstream":"http://doubt-service:3002"},
+        {"prefix":"/resolution-requests","upstream":"http://resolution-service:3005"},
+        {"prefix":"/bookings","upstream":"http://resolution-service:3005"},
+        {"prefix":"/payments","upstream":"http://payment-service:3006"},
+        {"prefix":"/payouts","upstream":"http://payment-service:3006"},
+        {"prefix":"/admin/payouts","upstream":"http://payment-service:3006"},
+        {"prefix":"/admin/revenue","upstream":"http://payment-service:3006"},
+        {"prefix":"/webhooks","upstream":"http://meeting-service:3007"},
+        {"prefix":"/notifications","upstream":"http://notification-service:3008"},
+        {"prefix":"/admin/notifications","upstream":"http://notification-service:3008"},
+        {"prefix":"/complaints","upstream":"http://recording-service:3009"},
+        {"prefix":"/admin/complaints","upstream":"http://recording-service:3009"},
+        {"prefix":"/ai-notes","upstream":"http://ai-notes-service:3010"},
+        {"prefix":"/admin/ai-notes","upstream":"http://ai-notes-service:3010"},
+        {"prefix":"/seminars","upstream":"http://seminar-service:3011"},
+        {"prefix":"/admin/seminars","upstream":"http://seminar-service:3011"},
+        {"prefix":"/gds","upstream":"http://gd-service:3012"},
+        {"prefix":"/admin/gds","upstream":"http://gd-service:3012"}]
+    depends_on: [user-service]
+    networks: [backend]
+
+  web:
+    build:
+      context: ../web
+      args:
+        # same-origin paths: Caddy routes /api to the gateway and /socket.io to gd-service,
+        # so the build never has to know the public hostname
+        NEXT_PUBLIC_API_BASE_URL: /api
+        NEXT_PUBLIC_GD_SERVICE_WS_URL: /
+    restart: unless-stopped
+    networks: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:8088:80"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro]
+    depends_on: [gateway, web, gd-service, objectstore]
+    networks: [backend]
+
+  # optional public HTTPS URL (needed for Daily webhooks and testing from a phone):
+  #   docker compose --profile tunnel up -d tunnel && ./scripts/tunnel-url.sh
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://caddy:80"]
+    depends_on: [caddy]
+    networks: [backend]
+
+networks:
+  backend: {}
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  objdata: {}
