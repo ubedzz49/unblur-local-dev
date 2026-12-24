@@ -97,8 +97,12 @@ services:
     command:
       - >
         for i in $$(seq 1 60); do
-          aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-photos 2>/dev/null && exit 0;
-          aws --endpoint-url http://objectstore:8333 s3 mb s3://unblur-photos 2>/dev/null && exit 0;
+          aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-photos 2>/dev/null ||
+            aws --endpoint-url http://objectstore:8333 s3 mb s3://unblur-photos 2>/dev/null;
+          aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-recordings 2>/dev/null ||
+            aws --endpoint-url http://objectstore:8333 s3 mb s3://unblur-recordings 2>/dev/null;
+          aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-photos 2>/dev/null &&
+            aws --endpoint-url http://objectstore:8333 s3api head-bucket --bucket unblur-recordings 2>/dev/null && exit 0;
           sleep 2;
         done; exit 1
     networks: [backend]
@@ -179,6 +183,7 @@ services:
       REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
       LIVEKIT_URL: http://livekit:7880
       LIVEKIT_PUBLIC_URL: /livekit
+      LIVEKIT_RECORD_AUDIO: "true"
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?run scripts/make-env.sh first}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?run scripts/make-env.sh first}
 
@@ -202,10 +207,44 @@ services:
         webhook:
           api_key: ${LIVEKIT_API_KEY}
           urls: [http://meeting-service:3007/webhooks/livekit]
+        # egress (the recorder below) takes its jobs from LiveKit through Redis
+        redis:
+          address: redis:6379
+          password: ${REDIS_PASSWORD}
+    depends_on:
+      redis: { condition: service_healthy }
     ports:
       - "127.0.0.1:7881:7881/tcp"
       - "127.0.0.1:50000-50020:50000-50020/udp"
     networks: [backend]
+
+  # LiveKit's open-source recorder. Resolution sessions are recorded as audio only and the file
+  # lands in the private unblur-recordings bucket, where recording-service deletes it after the
+  # retention window. It shares LiveKit's network namespace because LiveKit advertises
+  # 127.0.0.1 as its media address, which only resolves to LiveKit from inside that namespace.
+  egress:
+    image: livekit/egress:v1.16.0
+    restart: unless-stopped
+    network_mode: "service:livekit"
+    cap_add: [SYS_ADMIN]
+    depends_on: [livekit, objectstore]
+    environment:
+      EGRESS_CONFIG_BODY: |
+        log_level: info
+        api_key: ${LIVEKIT_API_KEY}
+        api_secret: ${LIVEKIT_API_SECRET}
+        ws_url: ws://127.0.0.1:7880
+        redis:
+          address: redis:6379
+          password: ${REDIS_PASSWORD}
+        storage:
+          s3:
+            access_key: ${S3_ACCESS_KEY}
+            secret: ${S3_SECRET_KEY}
+            endpoint: http://objectstore:8333
+            region: us-east-1
+            bucket: unblur-recordings
+            force_path_style: true
 
   notification-service:
     <<: *node-service
@@ -220,7 +259,16 @@ services:
     environment:
       <<: *common-env
       PORT: "3009"
-      RECORDING_RETENTION_MINS: "15"
+      # kept an hour after the call: the poster's 30-minute complaint window plus slack. A
+      # recording whose booking has an open complaint is kept until the complaint is decided.
+      RECORDING_RETENTION_MINS: "60"
+      RECORDING_SOURCE: bucket
+      RECORDINGS_BUCKET: unblur-recordings
+      RECORDINGS_S3_ENDPOINT: http://objectstore:8333
+      RECORDINGS_PUBLIC_BASE_URL: ""
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
 
   ai-notes-service:
     <<: *node-service
@@ -234,6 +282,15 @@ services:
       AI_NOTES_LLM_MODEL: "@cf/openai/gpt-oss-20b"
       AI_NOTES_LLM_REASONING_EFFORT: low
       WEB_APP_BASE_URL: ${PUBLIC_URL:-http://localhost:8088}
+      # transcripts come from the per-person recordings in the bucket, via Cloudflare's Whisper
+      TRANSCRIPT_PROVIDER: recordings
+      RECORDINGS_BUCKET: unblur-recordings
+      RECORDINGS_S3_ENDPOINT: http://objectstore:8333
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID}
+      WHISPER_API_TOKEN: ${CLOUDFLARE_AI_TOKEN}
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
 
   seminar-service:
     <<: *node-service
@@ -308,7 +365,7 @@ services:
         NEXT_PUBLIC_API_BASE_URL: /api
         NEXT_PUBLIC_GD_SERVICE_WS_URL: /
         # LiveKit here records nothing, so the web must not tell people their call is recorded
-        NEXT_PUBLIC_SESSIONS_RECORDED: "false"
+        NEXT_PUBLIC_SESSIONS_RECORDED: "true"
     restart: unless-stopped
     networks: [backend]
 
