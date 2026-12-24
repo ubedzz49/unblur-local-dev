@@ -172,8 +172,40 @@ services:
     environment:
       <<: *common-env
       PORT: "3007"
-      # Daily's free plan rejects rooms with recording enabled
+      # Daily now needs a card on file for any room, so local calls use the LiveKit server below.
+      # Set MEETING_PROVIDER=daily (and add a card in Daily) to switch back.
+      MEETING_PROVIDER: ${MEETING_PROVIDER:-livekit}
       DAILY_RECORDING_MODE: "off"
+      REDIS_AUTH_TOKEN: ${REDIS_PASSWORD}
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_PUBLIC_URL: /livekit
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?run scripts/make-env.sh first}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?run scripts/make-env.sh first}
+
+  # self-hosted video calls. Signalling goes through Caddy at /livekit; media uses the
+  # published TCP/UDP ports, which the browser reaches on 127.0.0.1.
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    restart: unless-stopped
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50020
+          use_external_ip: false
+          node_ip: 127.0.0.1
+        keys:
+          ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+        webhook:
+          api_key: ${LIVEKIT_API_KEY}
+          urls: [http://meeting-service:3007/webhooks/livekit]
+    ports:
+      - "127.0.0.1:7881:7881/tcp"
+      - "127.0.0.1:50000-50020:50000-50020/udp"
+    networks: [backend]
 
   notification-service:
     <<: *node-service
@@ -283,7 +315,7 @@ services:
     restart: unless-stopped
     ports: ["127.0.0.1:8088:80"]
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro]
-    depends_on: [gateway, web, gd-service, objectstore]
+    depends_on: [gateway, web, gd-service, objectstore, livekit]
     networks: [backend]
 
   # optional public HTTPS URL (needed for Daily webhooks and testing from a phone):
