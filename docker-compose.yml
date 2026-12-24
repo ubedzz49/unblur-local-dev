@@ -139,6 +139,10 @@ services:
       EMBEDDINGS_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/embeddings
       EMBEDDINGS_MODEL: "@cf/baai/bge-m3"
       EMBEDDINGS_API_KEY: ${CLOUDFLARE_AI_TOKEN}
+      LLM_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions
+      LLM_API_KEY: ${CLOUDFLARE_AI_TOKEN}
+      SUGGEST_RERANK_MODEL: "@cf/openai/gpt-oss-20b"
+      SUGGEST_RERANK_REASONING_EFFORT: low
 
   doubt-service:
     <<: *node-service
