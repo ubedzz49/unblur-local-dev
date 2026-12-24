@@ -307,6 +307,8 @@ services:
         # so the build never has to know the public hostname
         NEXT_PUBLIC_API_BASE_URL: /api
         NEXT_PUBLIC_GD_SERVICE_WS_URL: /
+        # LiveKit here records nothing, so the web must not tell people their call is recorded
+        NEXT_PUBLIC_SESSIONS_RECORDED: "false"
     restart: unless-stopped
     networks: [backend]
 
