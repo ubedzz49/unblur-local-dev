@@ -1,0 +1,36 @@
+# Single entry point for the whole app, so the browser only ever talks to one origin.
+{
+	admin off
+}
+
+:80 {
+	encode gzip
+
+	# API: strip /api and hand over to the gateway. Internal endpoints (the gateway's own
+	# /internal/metrics and /internal/routes) are never exposed to the outside.
+	handle_path /api/* {
+		@internal path /internal /internal/*
+		respond @internal 404
+		reverse_proxy gateway:8080
+	}
+
+	# GD live room: Socket.IO goes straight to gd-service, which verifies the JWT itself
+	handle /socket.io/* {
+		reverse_proxy gd-service:3012
+	}
+
+	# profile photos: presigned uploads and public reads. The Host header is rewritten to the
+	# address user-service signed the URL against, so the signature still checks out.
+	handle /unblur-photos/* {
+		request_body {
+			max_size 6MB
+		}
+		reverse_proxy objectstore:8333 {
+			header_up Host objectstore:8333
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
