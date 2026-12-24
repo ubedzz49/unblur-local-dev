@@ -226,6 +226,8 @@ services:
       # /internal covers the gateway's own token-checked endpoints; no route forwards /internal
       # to a service, and Caddy never exposes it to the outside.
       PUBLIC_ROUTES: /auth,/expertise-options,/webhooks,/internal
+      # Caddy sets X-Forwarded-For, so the rate limiter keys anonymous calls on the real client IP
+      TRUST_PROXY_HEADERS: "true"
       ROUTES: >-
         [{"prefix":"/auth","upstream":"http://user-service:3000"},
         {"prefix":"/users","upstream":"http://user-service:3000"},
