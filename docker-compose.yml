@@ -283,7 +283,7 @@ services:
         {"prefix":"/bookings","upstream":"http://resolution-service:3005"},
         {"prefix":"/payments","upstream":"http://payment-service:3006"},
         {"prefix":"/payouts","upstream":"http://payment-service:3006"},
-        {"prefix":"/admin/payouts","upstream":"http://payment-service:3006"},
+        {"prefix":"/admin/payments","upstream":"http://payment-service:3006"},{"prefix":"/admin/payouts","upstream":"http://payment-service:3006"},
         {"prefix":"/admin/revenue","upstream":"http://payment-service:3006"},
         {"prefix":"/webhooks","upstream":"http://meeting-service:3007"},
         {"prefix":"/notifications","upstream":"http://notification-service:3008"},
