@@ -44,3 +44,7 @@ unblur-services/
 ## Demo data
 
 `scripts/demo-reset.sh` backs up Postgres to `~/.unblur/backups/`, then clears all activity (doubts, sessions, payments, seminars, GDs, notifications). It keeps the taxonomy, admin accounts and any users listed in `KEEP_USER_IDS`. `node scripts/seed-demo.mjs` then creates a small cast through the API: five helpers with expertise, four learners, seven open doubts, two seminars and two group discussions. Earned stats (minutes resolved, ratings) are written straight to Postgres because only real sessions can earn them. Treat them as demo data, not usage.
+
+## Local AI fallbacks
+
+Embeddings, AI notes and transcripts use Cloudflare Workers AI, whose free plan has a daily allowance. When a call fails (for example once the allowance is used up), matching-service and ai-notes-service switch to local models on this Mac for five minutes before trying Cloudflare again. Those models are bge-m3 (the same embedding model, so stored vectors stay comparable) and qwen2.5:7b served by Ollama, plus whisper.cpp for transcripts. `scripts/local-ai.sh` installs the models and starts both servers (needs `brew install ollama whisper-cpp`). `LOCAL_AI_URL` and `LOCAL_WHISPER_URL` in `.env` point them at another host. To turn them off, remove the `*_FALLBACK_*` settings from docker-compose.yml.
