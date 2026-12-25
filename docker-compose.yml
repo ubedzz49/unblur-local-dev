@@ -328,12 +328,14 @@ services:
       # /webhooks is public because Daily calls it (meeting-service verifies Daily's signature).
       # /internal covers the gateway's own token-checked endpoints; no route forwards /internal
       # to a service, and Caddy never exposes it to the outside.
-      PUBLIC_ROUTES: /auth,/expertise-options,/webhooks,/internal
+      # /public serves opt-in pages anyone can open without signing in (a public profile)
+      PUBLIC_ROUTES: /auth,/expertise-options,/webhooks,/internal,/public
       # Caddy sets X-Forwarded-For, so the rate limiter keys anonymous calls on the real client IP
       TRUST_PROXY_HEADERS: "true"
       ROUTES: >-
         [{"prefix":"/auth","upstream":"http://user-service:3000"},
         {"prefix":"/users","upstream":"http://user-service:3000"},
+        {"prefix":"/public","upstream":"http://user-service:3000"},
         {"prefix":"/expertise-options","upstream":"http://user-service:3000"},
         {"prefix":"/admin/admin-users","upstream":"http://user-service:3000"},
         {"prefix":"/admin/audit-log","upstream":"http://user-service:3000"},
@@ -350,6 +352,7 @@ services:
         {"prefix":"/bookings","upstream":"http://resolution-service:3005"},
         {"prefix":"/payments","upstream":"http://payment-service:3006"},
         {"prefix":"/payouts","upstream":"http://payment-service:3006"},
+        {"prefix":"/credits","upstream":"http://payment-service:3006"},
         {"prefix":"/admin/payments","upstream":"http://payment-service:3006"},{"prefix":"/admin/payouts","upstream":"http://payment-service:3006"},
         {"prefix":"/admin/revenue","upstream":"http://payment-service:3006"},
         {"prefix":"/webhooks","upstream":"http://meeting-service:3007"},
@@ -358,6 +361,7 @@ services:
         {"prefix":"/complaints","upstream":"http://recording-service:3009"},
         {"prefix":"/admin/complaints","upstream":"http://recording-service:3009"},
         {"prefix":"/ai-notes","upstream":"http://ai-notes-service:3010"},
+        {"prefix":"/clips","upstream":"http://ai-notes-service:3010"},
         {"prefix":"/admin/ai-notes","upstream":"http://ai-notes-service:3010"},
         {"prefix":"/seminars","upstream":"http://seminar-service:3011"},
         {"prefix":"/admin/seminars","upstream":"http://seminar-service:3011"},
