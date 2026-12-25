@@ -15,7 +15,8 @@ BEGIN;
 TRUNCATE bookings, complaints, doubt_expertise_levels, doubts, gd_participants, gd_speaker_points, gd_votes, gds,
   notifications, payments, payouts, ratings, resolution_requests, seminar_registrations, seminars,
   ai_notes_deliveries, admin_audit_log,
-  answer_clips, answer_clip_unlocks, clip_embeddings, credit_ledger, credit_accounts, parent_links, parent_invites;
+  answer_clips, answer_clip_unlocks, clip_embeddings, credit_ledger, credit_accounts, parent_links, parent_invites,
+  board_events;
 DELETE FROM users WHERE id::text NOT IN ('$keep');
 UPDATE user_stats SET minutes_resolved = 0, avg_rating = 0, rating_count = 0, minutes_listener = 0, gd_points = 0;
 COMMIT;
