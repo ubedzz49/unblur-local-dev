@@ -40,3 +40,7 @@ unblur-services/
 
 - Services run with `NODE_ENV=development`, so phone OTP codes come back in the API response. Do not expose this stack as production.
 - Daily's free plan does not allow cloud recording, so meeting-service runs with `DAILY_RECORDING_MODE=off`.
+
+## Demo data
+
+`scripts/demo-reset.sh` backs up Postgres to `~/.unblur/backups/`, then clears all activity (doubts, sessions, payments, seminars, GDs, notifications). It keeps the taxonomy, admin accounts and any users listed in `KEEP_USER_IDS`. `node scripts/seed-demo.mjs` then creates a small cast through the API: five helpers with expertise, four learners, seven open doubts, two seminars and two group discussions. Earned stats (minutes resolved, ratings) are written straight to Postgres because only real sessions can earn them. Treat them as demo data, not usage.
