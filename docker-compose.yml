@@ -294,6 +294,8 @@ services:
       WEB_APP_BASE_URL: ${PUBLIC_URL:-http://localhost:8088}
       # transcripts come from the per-person recordings in the bucket, via Cloudflare's Whisper
       TRANSCRIPT_PROVIDER: recordings
+      # same as recording-service: how long after a session a learner can still share it as a clip
+      RECORDING_RETENTION_MINS: "60"
       RECORDINGS_BUCKET: unblur-recordings
       RECORDINGS_S3_ENDPOINT: http://objectstore:8333
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID}
