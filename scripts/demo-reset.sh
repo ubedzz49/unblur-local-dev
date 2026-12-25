@@ -19,5 +19,6 @@ DELETE FROM users WHERE id::text NOT IN ('$keep');
 UPDATE user_stats SET minutes_resolved = 0, avg_rating = 0, rating_count = 0, minutes_listener = 0, gd_points = 0;
 COMMIT;
 SQL
-docker compose exec -T redis redis-cli FLUSHALL > /dev/null
+# cached feeds and rate limits go too; redis-cli exits 0 on auth errors, so check the reply
+[ "$(docker compose exec -T redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning FLUSHALL')" = "OK" ] || { echo "redis flush failed"; exit 1; }
 echo "reset done"
