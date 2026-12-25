@@ -364,6 +364,7 @@ services:
         {"prefix":"/admin/complaints","upstream":"http://recording-service:3009"},
         {"prefix":"/ai-notes","upstream":"http://ai-notes-service:3010"},
         {"prefix":"/clips","upstream":"http://ai-notes-service:3010"},
+        {"prefix":"/boards","upstream":"http://ai-notes-service:3010"},
         {"prefix":"/admin/ai-notes","upstream":"http://ai-notes-service:3010"},
         {"prefix":"/seminars","upstream":"http://seminar-service:3011"},
         {"prefix":"/admin/seminars","upstream":"http://seminar-service:3011"},
