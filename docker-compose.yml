@@ -143,10 +143,16 @@ services:
       EMBEDDINGS_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/embeddings
       EMBEDDINGS_MODEL: "@cf/baai/bge-m3"
       EMBEDDINGS_API_KEY: ${CLOUDFLARE_AI_TOKEN}
+      # same model on the host's Ollama, for when the Cloudflare daily allowance runs out
+      # (scripts/local-ai.sh starts it)
+      EMBEDDINGS_FALLBACK_API_URL: ${LOCAL_AI_URL-http://host.docker.internal:11434}/v1/embeddings
+      EMBEDDINGS_FALLBACK_MODEL: bge-m3
       LLM_API_URL: https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions
       LLM_API_KEY: ${CLOUDFLARE_AI_TOKEN}
       SUGGEST_RERANK_MODEL: "@cf/openai/gpt-oss-20b"
       SUGGEST_RERANK_REASONING_EFFORT: low
+      LLM_FALLBACK_API_URL: ${LOCAL_AI_URL-http://host.docker.internal:11434}/v1/chat/completions
+      SUGGEST_RERANK_FALLBACK_MODEL: qwen2.5:7b
 
   doubt-service:
     <<: *node-service
@@ -281,6 +287,10 @@ services:
       LLM_API_KEY: ${CLOUDFLARE_AI_TOKEN}
       AI_NOTES_LLM_MODEL: "@cf/openai/gpt-oss-20b"
       AI_NOTES_LLM_REASONING_EFFORT: low
+      # local fallbacks on the host (scripts/local-ai.sh) for when Cloudflare's allowance runs out
+      LLM_FALLBACK_API_URL: ${LOCAL_AI_URL-http://host.docker.internal:11434}/v1/chat/completions
+      AI_NOTES_LLM_FALLBACK_MODEL: qwen2.5:7b
+      WHISPER_FALLBACK_URL: ${LOCAL_WHISPER_URL-http://host.docker.internal:8090}/v1/audio/transcriptions
       WEB_APP_BASE_URL: ${PUBLIC_URL:-http://localhost:8088}
       # transcripts come from the per-person recordings in the bucket, via Cloudflare's Whisper
       TRANSCRIPT_PROVIDER: recordings
